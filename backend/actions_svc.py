@@ -168,6 +168,43 @@ def record_pour_weight(
     return job_svc.get_job(conn, job_id)
 
 
+def change_job_ratio_point(
+    conn: sqlite3.Connection,
+    *,
+    job_id: int,
+    new_pct: float,
+    operator: str,
+) -> dict[str, Any]:
+    """改点函数（甲写法）：配比改写与归档锁检查写入同一数据库事务。
+
+    抽屉已落锁则整笔冲销，配比正式点零改；锁未落下才落账。
+    """
+    pct = vld.check_hardener_pct(require_positive(new_pct, "配比点读数无效"))
+    job_svc.get_job(conn, job_id)  # 工单不存在直接门禁
+    conn.rollback()  # 清掉调用方遗留快照，保证检查与改写同一事务
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cur = conn.execute(
+            """
+            UPDATE casting_jobs
+            SET ratio_pct = ?, updated_at = ?, operator = ?
+            WHERE id = ? AND archived = 0
+            """,
+            (pct, utc_now(), operator, job_id),
+        )
+        if cur.rowcount == 0:
+            conn.rollback()
+            raise RuleError("浇注归档后禁改配比点")
+        job_svc.append_timeline(conn, job_id, "改点", f"配比点调整为 {pct}%")
+        conn.commit()
+    except RuleError:
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    return job_svc.get_job(conn, job_id)
+
+
 def enter_curing(
     conn: sqlite3.Connection, job_id: int, bay_id: int, operator: str
 ) -> dict[str, Any]:

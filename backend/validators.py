@@ -11,6 +11,8 @@ HARDNESS_MIN_HB = 65.0
 HARDNESS_MAX_HB = 95.0
 CURE_TEMP_MIN_C = 35.0
 CURE_TEMP_MAX_C = 55.0
+HARDENER_PCT_MIN = 1.0
+HARDENER_PCT_MAX = 60.0
 
 
 def check_vacuum_reading(kpa: float) -> float:
@@ -39,6 +41,12 @@ def check_cure_temperature(c: float) -> float:
     if c < CURE_TEMP_MIN_C or c > CURE_TEMP_MAX_C:
         raise RuleError("固化温度设定异常")
     return c
+
+
+def check_hardener_pct(pct: float) -> float:
+    if pct < HARDENER_PCT_MIN or pct > HARDENER_PCT_MAX:
+        raise RuleError("固化剂配比超出工艺窗口")
+    return pct
 
 
 def lint_job_code(code: str) -> str:

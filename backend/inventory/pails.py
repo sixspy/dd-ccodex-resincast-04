@@ -4,6 +4,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from backend import validators as vld
 from backend.db import row_to_dict, utc_now
 from backend.rules import RuleError, require_positive
 
@@ -61,6 +62,49 @@ def deduct_remain(
         (f"桶 {pail['pail_code']} 扣 {used}kg", utc_now(), operator),
     )
     conn.commit()
+    return get_pail(conn, pail_id)
+
+
+def change_pail_ratio_point(
+    conn: sqlite3.Connection,
+    pail_id: int,
+    new_pct: float,
+    operator: str,
+) -> dict[str, Any]:
+    """料桶改点（乙写法）：落锁后的改点只进影子配比草案。
+
+    料桶被已归档浇注工单引用即落锁；锁未落下才原子升正，
+    升正前正式配比栏停在归档当时的刻度，草案不得冒名当前配比。
+    """
+    pct = vld.check_hardener_pct(require_positive(new_pct, "配比点读数无效"))
+    pail = get_pail(conn, pail_id)
+    locked = bool(
+        conn.execute(
+            "SELECT COUNT(*) FROM casting_jobs WHERE pail_id = ? AND archived = 1",
+            (pail_id,),
+        ).fetchone()[0]
+    )
+    conn.rollback()  # 清掉遗留快照，草案/升正与锁判定同一事务
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if locked:
+            conn.execute(
+                "UPDATE resin_pails SET shadow_hardener_pct = ? WHERE id = ?",
+                (pct, pail_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE resin_pails
+                SET hardener_pct = ?, shadow_hardener_pct = NULL
+                WHERE id = ?
+                """,
+                (pct, pail_id),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return get_pail(conn, pail_id)
 
 

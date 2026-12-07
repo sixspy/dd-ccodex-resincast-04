@@ -266,6 +266,56 @@ def api_pour_weight(
     return {"ok": True, "job": job}
 
 
+class RatioPointBody(BaseModel):
+    job_id: int
+    hardener_pct: float
+
+
+@app.post("/api/actions/ratio-point")
+def api_ratio_point(
+    body: RatioPointBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    job = actions_svc.change_job_ratio_point(
+        conn(),
+        job_id=body.job_id,
+        new_pct=body.hardener_pct,
+        operator=user["username"],
+    )
+    return {"ok": True, "job": job}
+
+
+@app.post("/api/actions/archive/{job_id}")
+def api_archive_job(
+    job_id: int,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    job = job_svc.archive_job(conn(), job_id, user["username"])
+    return {"ok": True, "job": job}
+
+
+class PailRatioBody(BaseModel):
+    hardener_pct: float
+
+
+@app.post("/api/inventory/pails/{pail_id}/ratio")
+def api_pail_ratio(
+    pail_id: int,
+    body: PailRatioBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    pail = pail_svc.change_pail_ratio_point(
+        conn(), pail_id, body.hardener_pct, user["username"]
+    )
+    return {"ok": True, "pail": pail}
+
+
 class CureBody(BaseModel):
     job_id: int
     bay_id: int

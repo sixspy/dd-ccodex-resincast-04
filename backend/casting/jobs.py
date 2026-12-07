@@ -128,8 +128,8 @@ def create_draft_job(
         """
         INSERT INTO casting_jobs
         (job_code, mold_id, recipe_id, pail_id, status, is_trial,
-         created_at, updated_at, operator, note)
-        VALUES (?,?,?,?,?,?,?,?,?,?)
+         ratio_pct, created_at, updated_at, operator, note)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
         """,
         (
             code,
@@ -138,6 +138,7 @@ def create_draft_job(
             pail_id,
             JOB_STATUS_DRAFT,
             1 if is_trial else 0,
+            float(recipe["hardener_pct"]),
             now,
             now,
             operator,
@@ -194,6 +195,6 @@ def archive_job(conn: sqlite3.Connection, job_id: int, operator: str) -> dict[st
         "UPDATE casting_jobs SET archived = 1, updated_at = ?, operator = ? WHERE id = ?",
         (utc_now(), operator, job_id),
     )
-    append_timeline(conn, job_id, "浇注归档", "浇注段已归档，配比点锁定")
+    append_timeline(conn, job_id, "浇注归档", f"浇注段已归档，配比点锁定 {job['ratio_pct']}%")
     conn.commit()
     return get_job(conn, job_id)

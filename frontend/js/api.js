@@ -41,6 +41,15 @@ const RcApi = {
   pourWeight(body) {
     return this.json('/api/actions/pour-weight', { method: 'POST', body: JSON.stringify(body) });
   },
+  ratioPoint(body) {
+    return this.json('/api/actions/ratio-point', { method: 'POST', body: JSON.stringify(body) });
+  },
+  archiveJob(jobId) {
+    return this.json(`/api/actions/archive/${jobId}`, { method: 'POST' });
+  },
+  pailRatio(pailId, body) {
+    return this.json(`/api/inventory/pails/${pailId}/ratio`, { method: 'POST', body: JSON.stringify(body) });
+  },
   enterCure(body) {
     return this.json('/api/actions/enter-cure', { method: 'POST', body: JSON.stringify(body) });
   },

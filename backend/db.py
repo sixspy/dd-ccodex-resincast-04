@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS resin_pails (
   remain_kg REAL NOT NULL,
   opened_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '在库',
-  location TEXT DEFAULT 'A区'
+  location TEXT DEFAULT 'A区',
+  hardener_pct REAL NOT NULL DEFAULT 0,
+  shadow_hardener_pct REAL DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS molds (
@@ -84,6 +86,7 @@ CREATE TABLE IF NOT EXISTS casting_jobs (
   vacuum_kpa REAL DEFAULT 0,
   clamp_ok INTEGER NOT NULL DEFAULT 0,
   archived INTEGER NOT NULL DEFAULT 0,
+  ratio_pct REAL NOT NULL DEFAULT 0,
   hardness_prefilled INTEGER NOT NULL DEFAULT 0,
   demold_checked INTEGER NOT NULL DEFAULT 0,
   bay_id INTEGER REFERENCES cure_bays(id),
@@ -151,6 +154,39 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    conn.commit()
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """存量库补列：工单正式配比点、料桶正式配比栏与影子配比草案。"""
+    _ensure_column(conn, "casting_jobs", "ratio_pct", "ratio_pct REAL NOT NULL DEFAULT 0")
+    _ensure_column(conn, "resin_pails", "hardener_pct", "hardener_pct REAL NOT NULL DEFAULT 0")
+    _ensure_column(conn, "resin_pails", "shadow_hardener_pct", "shadow_hardener_pct REAL DEFAULT NULL")
+    conn.commit()
+
+
+def backfill_ratio_points(conn: sqlite3.Connection) -> None:
+    """正式配比栏以配方刻度回填（归档当时的刻度口径）。"""
+    conn.execute(
+        """
+        UPDATE casting_jobs
+        SET ratio_pct = (SELECT hardener_pct FROM resin_recipes r WHERE r.id = casting_jobs.recipe_id)
+        WHERE ratio_pct = 0
+        """
+    )
+    conn.execute(
+        """
+        UPDATE resin_pails
+        SET hardener_pct = (SELECT hardener_pct FROM resin_recipes r WHERE r.id = resin_pails.recipe_id)
+        WHERE hardener_pct = 0
+        """
+    )
     conn.commit()
 
 
@@ -305,9 +341,11 @@ def load_seed(conn: sqlite3.Connection, fixture_path: Path | None = None) -> Non
 def bootstrap(path: Path | None = None) -> sqlite3.Connection:
     conn = connect(path)
     init_schema(conn)
+    migrate(conn)
     n = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     if n == 0:
         load_seed(conn)
+    backfill_ratio_points(conn)
     return conn
 
 
